@@ -1,7 +1,6 @@
 #cleaning and preprocessing the data, including feature selection and scaling
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
-from data_loader import load_dataset
 
 audio_features = [ #the features we want to keep, so I will drop any other features
         "danceability",
@@ -28,15 +27,4 @@ def scale_features(features: pd.DataFrame) -> pd.DataFrame: #simple scaling func
     scaler = StandardScaler()
     scaled_features = scaler.fit_transform(features)
     return pd.DataFrame(scaled_features, columns=features.columns)
-
-if __name__ == "__main__": 
-    tracks = load_dataset()
-    cleaned_tracks = clean_data(tracks)
-    features = select_features(cleaned_tracks)
-    scaled_features = scale_features(features)
-
-    print("Original rows:", len(tracks))
-    print("Cleaned rows:", len(cleaned_tracks))
-    print("Selected feature shape:", features.shape)
-    print(scaled_features.head())
     

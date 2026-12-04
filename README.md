@@ -53,8 +53,4 @@ Preprocessing and feature scaling will be performed before recommendation.
 * scikit-learn
 * Matplotlib
 
-## Project Status
 
-**Milestone 1 — Proposal and Planning**
-
-Currently preparing the dataset, project structure, and baseline recommendation approach.

@@ -4,32 +4,32 @@
 from sklearn.neighbors import NearestNeighbors
 import matplotlib.pyplot as plt
 from sklearn.model_selection import GridSearchCV
-from data_loader import load_dataset
-from preprocessing import clean_data, select_features, scale_features
+try:
+    from .data_loader import load_dataset
+    from .preprocessing import clean_data, select_features, scale_features
+except ImportError:
+    from data_loader import load_dataset
+    from preprocessing import clean_data, select_features, scale_features
 import pandas as pd
 import os
 import numpy as np
 import joblib # we will use this to export our model
 
-tracks = load_dataset()
-cleaned_tracks = clean_data(tracks)
-features = select_features(cleaned_tracks)
-scaled_features = scale_features(features)
+from pathlib import Path
 
-starting_songs = cleaned_tracks.sample(n=3, random_state=42) # picking 3 random valid songs
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-audio_features = features.columns.tolist()
-
-baseline_knn = NearestNeighbors()
-baseline_knn.fit(scaled_features)
-
-genres = cleaned_tracks["track_genre"]
-
-tuning_sample = scaled_features.sample(
-    n=min(5000, len(scaled_features)),
-    random_state=42
-)
-tuning_genres = genres.loc[tuning_sample.index].to_numpy()
+audio_features = [
+    "danceability",
+    "energy",
+    "loudness",
+    "speechiness",
+    "acousticness",
+    "instrumentalness",
+    "liveness",
+    "valence",
+    "tempo",
+]
 
 def genre_match_score(estimator, X, y):
     # k+1 because the closest neighbor is the song itself, which we skip
@@ -37,30 +37,42 @@ def genre_match_score(estimator, X, y):
     neighbor_genres = y[indices[:, 1:]]
     return (neighbor_genres == y[:, None]).mean()
 
-param_grid = {
-    "metric": ["euclidean", "manhattan", "cosine", "chebyshev"]
-}
 
-# One split where train = test = the whole sample, so neighbor positions line up with the genre labels
-everything = np.arange(len(tuning_sample))
+def build_candidate_model(
+    cleaned_tracks: pd.DataFrame,
+    scaled_features: pd.DataFrame,
+    random_state: int = 42,
+) -> tuple[NearestNeighbors, pd.DataFrame, dict]:
+    """Tune and fit the KNN model, and select the three starting songs."""
+    starting_songs = cleaned_tracks.sample(n=3, random_state=random_state)
+    genres = cleaned_tracks["track_genre"]
+    tuning_sample = scaled_features.sample(
+        n=min(5000, len(scaled_features)),
+        random_state=random_state,
+    )
+    tuning_genres = genres.loc[tuning_sample.index].to_numpy()
 
-grid_search = GridSearchCV(
-    estimator=NearestNeighbors(n_neighbors=10),
-    param_grid=param_grid,
-    scoring=genre_match_score,
-    cv=[(everything, everything)]
-)
+    grid_search = GridSearchCV(
+        estimator=NearestNeighbors(n_neighbors=10),
+        param_grid={"metric": ["euclidean", "manhattan", "cosine", "chebyshev"]},
+        scoring=genre_match_score,
+        cv=[(np.arange(len(tuning_sample)), np.arange(len(tuning_sample)))],
+    )
+    grid_search.fit(tuning_sample, tuning_genres)
 
-grid_search.fit(tuning_sample, tuning_genres)
+    optimized_knn = NearestNeighbors(n_neighbors=10, **grid_search.best_params_)
+    optimized_knn.fit(scaled_features)
 
-optimized_knn = NearestNeighbors(n_neighbors=10, **grid_search.best_params_)
-optimized_knn.fit(scaled_features)
-print("Baseline KNN parameters:", baseline_knn.get_params())
-print("Best KNN parameters:", grid_search.best_params_)
-print("Best grid-search score:", grid_search.best_score_)
+    model_dir = PROJECT_ROOT / "models"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(optimized_knn, model_dir / "optimized_knn.pkl")
 
-os.makedirs("models", exist_ok=True)
-joblib.dump(optimized_knn, "models/optimized_knn.pkl")  # Save the optimized KNN model to a file
+    tuning_summary = {
+        "baseline": NearestNeighbors().get_params(),
+        "best": grid_search.best_params_,
+        "score": grid_search.best_score_,
+    }
+    return optimized_knn, starting_songs, tuning_summary
 
 
 def find_similar_songs(
@@ -161,57 +173,4 @@ def plot_nearest_neighbors(
 
 
 
-if __name__ == "__main__":
-    print("Starting songs:")
-    print(starting_songs[["track_name", "artists"]])
-
-    # Compare and plot neighbors for each starting song.
-    for _, song in starting_songs.iterrows():
-        optimized_neighbors = find_similar_songs(
-            optimized_knn,
-            song.to_frame().T,
-            cleaned_tracks,
-            scaled_features
-        )
-
-        print(f"\nStarting song: {song['track_name']} — {song['artists']}")
-
-        print("\nOptimized KNN neighbors:")
-        print(
-            optimized_neighbors[
-                ["track_name", "artists", "knn_distance"] + audio_features
-            ].to_string(index=False)
-        )
-        plot_nearest_neighbors(
-            song,
-            cleaned_tracks,
-            optimized_neighbors
-        )
-
-    # Build one combined candidate pool from all three starting songs.
-    candidates = find_similar_songs(
-        optimized_knn,
-        starting_songs,
-        cleaned_tracks,
-        scaled_features,
-        n_candidates=15
-    )
-    candidates = candidates.drop_duplicates(
-        subset=["track_name", "artists"]
-    ).reset_index(drop=True)
-    top_10 = candidates.head(10)
-
-    print(f"\nTotal unique candidates: {len(candidates)}")
-    print(
-        candidates[
-            ["track_name", "artists", "knn_distance"] + audio_features
-        ].to_string(index=False)
-    )
-    print("\nTop 10 candidates:")
-    print(
-        top_10[
-            ["track_name", "artists", "knn_distance"] + audio_features
-        ].to_string(index=False)
-    )
-    
 

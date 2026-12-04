@@ -1,8 +1,10 @@
 import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
-from trajectories import FEATURES, FEATURE_RANGES, N_SONGS, get_trajectory, TRAJECTORIES
-from candidate_generator import optimized_knn, cleaned_tracks, scaled_features, starting_songs, find_similar_songs
+try:
+    from .trajectories import FEATURES, FEATURE_RANGES, N_SONGS, get_trajectory, TRAJECTORIES
+except ImportError:
+    from trajectories import FEATURES, FEATURE_RANGES, N_SONGS, get_trajectory, TRAJECTORIES
 
 def score_trajectory(candidates: pd.DataFrame, trajectory: dict) -> tuple[pd.DataFrame, float]:
     lows = np.array([FEATURE_RANGES[f][0] for f in FEATURES])
@@ -58,34 +60,3 @@ def top_trajectories(
         rescored_playlist, rescored_score = score_trajectory(candidates, trajectory)
         refined.append((name, rescored_score, rescored_playlist))
     return refined
-
-
-if __name__ == "__main__":
-    # Build candidate pool from all three starting songs
-    candidates = find_similar_songs(
-        optimized_knn,
-        starting_songs,
-        cleaned_tracks,
-        scaled_features,
-        n_candidates=15
-    )
-    candidates = candidates.drop_duplicates(
-        subset=["track_name", "artists"]
-    ).reset_index(drop=True)
-
-    print(f"Candidates available: {len(candidates)}\n")
-
-    # Score and rank all seven trajectories
-    results = evaluate_all_trajectories(candidates)
-
-    print("Trajectory rankings:")
-    for name, score, _ in results:
-        print(f"  {name}: {score:.3f}")
-
-    # Top 3 trajectories with their assigned playlists
-    top3 = top_trajectories(results, candidates, n=3)
-
-    print("\nTop 3 trajectories:")
-    for name, score, playlist in top3:
-        print(f"\n--- {name} (score: {score:.3f}) ---")
-        print(playlist[["track_name", "artists", "trajectory_position", "trajectory_error"]].to_string(index=False))

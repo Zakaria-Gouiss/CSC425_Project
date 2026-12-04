@@ -3,17 +3,28 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-
-from trajectories import FEATURES, get_trajectory
-from transition_scorer import (
-    N_STARTING_SONGS,
-    PLAYLIST_LENGTH,
-    _find_column,
-    _normalize_features,
-    _track_identity,
-    _trajectory_targets,
-    score_playlist,
-)
+try:
+    from .trajectories import FEATURES, get_trajectory
+    from .transition_scorer import (
+        N_STARTING_SONGS,
+        PLAYLIST_LENGTH,
+        _find_column,
+        _normalize_features,
+        _track_identity,
+        _trajectory_targets,
+        score_playlist,
+    )
+except ImportError:
+    from trajectories import FEATURES, get_trajectory
+    from transition_scorer import (
+        N_STARTING_SONGS,
+        PLAYLIST_LENGTH,
+        _find_column,
+        _normalize_features,
+        _track_identity,
+        _trajectory_targets,
+        score_playlist,
+    )
 
 
 def _playlist_key(playlist: pd.DataFrame) -> tuple[str, ...]:
@@ -258,91 +269,3 @@ def optimize_playlists(
     return max(population, key=lambda item: item["score"])
 
 
-if __name__ == "__main__":
-    """Run the complete pipeline and evolve five playlists into one winner."""
-
-    import time
-
-    from candidate_generator import (
-        optimized_knn,
-        cleaned_tracks,
-        scaled_features,
-        starting_songs,
-        find_similar_songs,
-    )
-    from trajectory_scorer import evaluate_all_trajectories
-    from transition_scorer import (
-        N_PLAYLISTS,
-        VARIANTS_PER_TRAJECTORY,
-        generate_top_playlists,
-    )
-
-    start_time = time.perf_counter()
-
-    candidates = find_similar_songs(
-        optimized_knn,
-        starting_songs,
-        cleaned_tracks,
-        scaled_features,
-        n_candidates=100,
-    )
-    candidates = candidates.drop_duplicates(
-        subset=["track_name", "artists"]
-    ).reset_index(drop=True)
-    print(f"Candidates available: {len(candidates)}")
-
-    trajectory_results = evaluate_all_trajectories(candidates)
-    print("\nTop 3 trajectories:")
-    for name, score, _ in trajectory_results[:3]:
-        print(f"  {name}: {score:.3f}")
-
-    initial_playlists = generate_top_playlists(
-        trajectory_results=trajectory_results,
-        candidates=candidates,
-        starting_songs=starting_songs,
-        n_playlists=N_PLAYLISTS,
-        variants_per_trajectory=VARIANTS_PER_TRAJECTORY,
-        random_state=42,
-    )
-    if len(initial_playlists) != 5:
-        print(
-            f"\nNote: generator returned {len(initial_playlists)} playlists, "
-            "so the genetic algorithm will evolve exactly that many."
-        )
-
-    print(f"\nInitial competing playlists: {len(initial_playlists)}")
-    for i, result in enumerate(initial_playlists, start=1):
-        print(
-            f"  {i}. {result['trajectory']} | score={result['score']:.4f} | "
-            f"T={result['T']:.3f}, G={result['G']:.3f}, R={result['R']:.3f}"
-        )
-
-    print("\nEvolving the existing playlists; population size stays fixed.")
-    winner = optimize_playlists(
-        initial_playlists=initial_playlists,
-        candidates=candidates,
-        starting_songs=starting_songs,
-        generations=40,
-        mutation_rate=0.08,
-        random_state=42,
-    )
-
-    initial_best = max(initial_playlists, key=lambda item: item["score"])
-    print("\n" + "=" * 72)
-    print("ONE OPTIMIZED PLAYLIST — GENETIC ALGORITHM WINNER")
-    print("=" * 72)
-    print(f"Best initial score: {initial_best['score']:.4f}")
-    print(f"Winning score:      {winner['score']:.4f}")
-    print(f"Score change:       {winner['score'] - initial_best['score']:+.4f}")
-    print(f"Winning trajectory: {winner['trajectory']}")
-    print(
-        f"T={winner['T']:.3f} | G={winner['G']:.3f} | "
-        f"R={winner['R']:.3f}"
-    )
-    print("\nWinning playlist:")
-    print(
-        winner["playlist"][
-            ["track_name", "artists", "track_genre"]
-        ].to_string(index=False)
-    )
-    print(f"\nTotal runtime: {time.perf_counter() - start_time:.2f} seconds")

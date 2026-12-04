@@ -2,12 +2,10 @@
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from data_loader import load_dataset
-from preprocessing import clean_data, select_features, scale_features
-
 def analyze_scaling(
     original: pd.DataFrame,
-    scaled: pd.DataFrame
+    scaled: pd.DataFrame,
+    show_plot: bool = True,
 ) -> None:
     # Compare feature distributions before and after scaling
     fig, axes = plt.subplots(1, 2, figsize=(16, 6))
@@ -21,7 +19,8 @@ def analyze_scaling(
     axes[1].set_ylabel("Standardized Values")
 
     plt.tight_layout()
-    plt.show()
+    if show_plot:
+        plt.show()
 
     # Verify that scaling worked
     print("\nMeans after scaling:")
@@ -29,12 +28,3 @@ def analyze_scaling(
 
     print("\nStandard deviations after scaling:")
     print(scaled.std().round(4))
-
-
-if __name__ == "__main__":
-    tracks = load_dataset()
-    cleaned_tracks = clean_data(tracks)
-    features = select_features(cleaned_tracks)
-    scaled_features = scale_features(features)
-
-    analyze_scaling(features, scaled_features)
