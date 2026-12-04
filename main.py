@@ -39,6 +39,7 @@ def main() -> None:
     optimized_knn, starting_songs, tuning = build_candidate_model(
         cleaned_tracks,
         scaled_features,
+        random_state=None,
     )
     print("\nStarting songs:")
     print(starting_songs[["track_name", "artists"]].to_string(index=False))
@@ -72,7 +73,7 @@ def main() -> None:
         starting_songs=starting_songs,
         n_playlists=N_PLAYLISTS,
         variants_per_trajectory=VARIANTS_PER_TRAJECTORY,
-        random_state=42,
+        random_state=None,
     )
     print(f"\nInitial competing playlists: {len(initial_playlists)}")
     for i, result in enumerate(initial_playlists, start=1):
@@ -89,7 +90,7 @@ def main() -> None:
         starting_songs=starting_songs,
         generations=40,
         mutation_rate=0.08,
-        random_state=42,
+        random_state=None,
     )
 
     initial_best = max(initial_playlists, key=lambda item: item["score"])
