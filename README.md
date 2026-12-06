@@ -15,8 +15,14 @@ The system will use:
 
 * **KNN** to generate musically similar candidate songs
 * **Trajectory analysis** to identify changes in energy, tempo, valence, and other features
-* **Transition scoring** to rank candidates based on how well they fit the current sequence
+* **Transition scoring** to favor smooth audio-feature changes, beat-matched tempos, compatible keys, and related genres
 * **Genetic algorithms** as a potential advanced approach for optimizing complete playlists
+
+The generated trajectory is anchored to the third starting song. Playlist ordering
+then balances that trajectory with transition compatibility between each neighboring
+pair, beginning with the third starting song and the first recommendation. These
+scores use catalog metadata; the project does not analyze audio waveforms, mix tracks,
+or guarantee that every transition will sound seamless.
 
 ## Dataset
 
@@ -43,6 +49,11 @@ Preprocessing and feature scaling will be performed before recommendation.
 **AI Task:** Context-aware music recommendation.
 
 **Output:** A music playlist (starting with first 3 songs) that generate great recommended next songs to listen, with transitions.
+
+Run `python main.py --track-ids ID1 ID2 ID3` to provide the three seed track IDs
+in listening order (the IDs are in `data/dataset.csv`). Omitting `--track-ids`
+selects three random tracks for testing. Add `--random-state 42` to make a run
+reproducible.
 
 ## Technologies (make sure that these are installed to execute the program!)
 

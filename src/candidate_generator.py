@@ -1,35 +1,19 @@
 # inital ML model (KNN) to find musically similar songs to initial 3
 # gridsearch to find best parameters for KNN model
 # plotting the results of the KNN model to visualize the neighbors of the starting songs
-from sklearn.neighbors import NearestNeighbors
-import matplotlib.pyplot as plt
-from sklearn.model_selection import GridSearchCV
-try:
-    from .data_loader import load_dataset
-    from .preprocessing import clean_data, select_features, scale_features
-except ImportError:
-    from data_loader import load_dataset
-    from preprocessing import clean_data, select_features, scale_features
-import pandas as pd
-import os
-import numpy as np
-import joblib # we will use this to export our model
-
 from pathlib import Path
+
+import joblib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from sklearn.metrics import pairwise_distances
+from sklearn.model_selection import GridSearchCV
+from sklearn.neighbors import NearestNeighbors
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-audio_features = [
-    "danceability",
-    "energy",
-    "loudness",
-    "speechiness",
-    "acousticness",
-    "instrumentalness",
-    "liveness",
-    "valence",
-    "tempo",
-]
 
 def genre_match_score(estimator, X, y):
     # k+1 because the closest neighbor is the song itself, which we skip
@@ -41,10 +25,32 @@ def genre_match_score(estimator, X, y):
 def build_candidate_model(
     cleaned_tracks: pd.DataFrame,
     scaled_features: pd.DataFrame,
-    random_state: int = 42,
+    random_state: int | None = 42,
+    starting_song_ids: list[str] | None = None,
 ) -> tuple[NearestNeighbors, pd.DataFrame, dict]:
     """Tune and fit the KNN model, and select the three starting songs."""
-    starting_songs = cleaned_tracks.sample(n=3, random_state=random_state)
+    if starting_song_ids is None:
+        starting_songs = cleaned_tracks.sample(n=3, random_state=random_state)
+    else:
+        if len(starting_song_ids) != 3:
+            raise ValueError("Exactly three starting track IDs are required.")
+        if len(set(starting_song_ids)) != 3:
+            raise ValueError("Starting track IDs must be unique.")
+
+        selected_indices = []
+        for track_id in starting_song_ids:
+            matches = cleaned_tracks.index[
+                cleaned_tracks["track_id"] == track_id
+            ].tolist()
+            if not matches:
+                raise ValueError(f"Starting track ID was not found: {track_id}")
+            if len(matches) > 1:
+                raise ValueError(
+                    f"Starting track ID {track_id!r} matches multiple rows."
+                )
+            selected_indices.append(matches[0])
+        starting_songs = cleaned_tracks.loc[selected_indices]
+
     genres = cleaned_tracks["track_genre"]
     tuning_sample = scaled_features.sample(
         n=min(5000, len(scaled_features)),
@@ -80,54 +86,55 @@ def find_similar_songs(
     starting_songs: pd.DataFrame,
     cleaned_tracks: pd.DataFrame,
     scaled_features: pd.DataFrame,
-    n_candidates: int = 15
+    n_candidates: int = 15,
 ) -> pd.DataFrame:
 
-    distances_by_index = {}
+    candidate_indices = set()
+    seed_positions = []
 
-    # Exclude all three starting songs from the candidate pool.
     seed_indices = {
-        cleaned_tracks.index.get_loc(song_index)
-        for song_index in starting_songs.index
+        cleaned_tracks.index.get_loc(song_index) for song_index in starting_songs.index
     }
 
     for _, song in starting_songs.iterrows():
         song_index = cleaned_tracks.index.get_loc(song.name)
+        seed_positions.append(song_index)
 
-        distances, indices = model.kneighbors(
+        _, indices = model.kneighbors(
             scaled_features.iloc[[song_index]],
-            n_neighbors=min(n_candidates + 1, len(cleaned_tracks))
+            n_neighbors=min(n_candidates + 1, len(cleaned_tracks)),
         )
+        candidate_indices.update(idx for idx in indices[0] if idx not in seed_indices)
 
-        for idx, distance in zip(indices[0], distances[0]):
-            if idx in seed_indices:
-                continue
+    sorted_indices = np.asarray(sorted(candidate_indices), dtype=int)
+    if len(sorted_indices) == 0:
+        return cleaned_tracks.iloc[[]].assign(knn_distance=pd.Series(dtype=float))
 
-            # If a song is close to multiple seeds, keep its
-            # shortest distance to any starting song.
-            if (
-                idx not in distances_by_index
-                or distance < distances_by_index[idx]
-            ):
-                distances_by_index[idx] = distance
-
-    # Sort candidates from closest to farthest.
-    sorted_indices = sorted(
-        distances_by_index,
-        key=lambda idx: distances_by_index[idx]
+    seed_distances = pairwise_distances(
+        scaled_features.iloc[seed_positions],
+        scaled_features.iloc[sorted_indices],
+        metric=model.metric,
+        **(model.metric_params or {}),
     )
+    recent_distance = seed_distances[-1]
+    context_distance = (
+        seed_distances[:-1].min(axis=0) if len(seed_distances) > 1 else recent_distance
+    )
+    combined_distances = 0.75 * recent_distance + 0.25 * context_distance
+    order = np.argsort(combined_distances)
+    sorted_indices = sorted_indices[order]
+    sorted_distances = combined_distances[order]
 
     candidates = cleaned_tracks.iloc[sorted_indices].copy()
-    candidates["knn_distance"] = [
-        distances_by_index[idx] for idx in sorted_indices
-    ]
+    candidates["knn_distance"] = sorted_distances
 
     return candidates
+
 
 def plot_nearest_neighbors(
     starting_song: pd.Series,
     cleaned_tracks: pd.DataFrame,
-    optimized_neighbors: pd.DataFrame
+    optimized_neighbors: pd.DataFrame,
 ):
     plt.figure(figsize=(14, 9))
 
@@ -136,7 +143,7 @@ def plot_nearest_neighbors(
         cleaned_tracks["energy"],
         label="Full catalog",
         alpha=0.08,
-        s=8
+        s=8,
     )
 
     plt.scatter(
@@ -144,7 +151,7 @@ def plot_nearest_neighbors(
         optimized_neighbors["energy"],
         label="Optimized KNN",
         marker="^",
-        s=110
+        s=110,
     )
 
     plt.scatter(
@@ -152,14 +159,12 @@ def plot_nearest_neighbors(
         starting_song["energy"],
         label="Starting song",
         marker="*",
-        s=350
+        s=350,
     )
 
     for _, song in optimized_neighbors.iterrows():
         plt.annotate(
-            song["track_name"],
-            (song["danceability"], song["energy"]),
-            fontsize=7
+            song["track_name"], (song["danceability"], song["energy"]), fontsize=7
         )
 
     plt.xlabel("Danceability")
@@ -170,7 +175,3 @@ def plot_nearest_neighbors(
     plt.legend()
     plt.tight_layout()
     plt.show()
-
-
-
-

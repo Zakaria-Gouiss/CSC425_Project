@@ -1,8 +1,8 @@
-
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
 try:
     from .trajectories import FEATURES, get_trajectory
     from .transition_scorer import (
@@ -32,14 +32,21 @@ def _playlist_key(playlist: pd.DataFrame) -> tuple[str, ...]:
     return tuple(_track_identity(playlist).tolist())
 
 
-def _trajectory_fit(playlist: pd.DataFrame, trajectory: dict) -> float:
+def _trajectory_fit(
+    playlist: pd.DataFrame,
+    trajectory: dict,
+    starting_songs: pd.DataFrame,
+) -> float:
     """Recalculate trajectory fit for the 17 evolved songs at their positions."""
     if len(playlist) != PLAYLIST_LENGTH:
         raise ValueError(
             f"Every playlist must contain {PLAYLIST_LENGTH} songs; got {len(playlist)}."
         )
 
-    targets = _trajectory_targets(trajectory)
+    targets = _trajectory_targets(
+        trajectory,
+        starting_songs=starting_songs,
+    )
     targets_norm = _normalize_features(targets)
     songs_norm = _normalize_features(
         playlist.iloc[N_STARTING_SONGS:][FEATURES].to_numpy(dtype=float)
@@ -55,10 +62,11 @@ def _evaluate(
     trajectory_name: str,
     trajectory_score: float,
     genre_col: str,
+    starting_songs: pd.DataFrame,
 ) -> dict:
     """Calculate a candidate playlist's fitness using the existing scorer."""
     trajectory = get_trajectory(trajectory_name)
-    fit = _trajectory_fit(playlist, trajectory)
+    fit = _trajectory_fit(playlist, trajectory, starting_songs)
     scores = score_playlist(
         playlist=playlist,
         base_trajectory_score=float(trajectory_score),
@@ -226,6 +234,7 @@ def optimize_playlists(
                 item["trajectory"],
                 float(item["trajectory_score"]),
                 genre_col,
+                starting_songs,
             )
         )
 
@@ -242,18 +251,15 @@ def optimize_playlists(
             trajectory_parent = max(
                 (parent_a, parent_b), key=lambda item: item["score"]
             )
-            child = _crossover(
-                parent_a, parent_b, pool, starting_songs, rng
-            )
-            child = _mutate(
-                child, pool, starting_songs, mutation_rate, rng
-            )
+            child = _crossover(parent_a, parent_b, pool, starting_songs, rng)
+            child = _mutate(child, pool, starting_songs, mutation_rate, rng)
             next_population.append(
                 _evaluate(
                     child,
                     trajectory_parent["trajectory"],
                     trajectory_parent["trajectory_score"],
                     genre_col,
+                    starting_songs,
                 )
             )
 
@@ -267,5 +273,3 @@ def optimize_playlists(
             )
 
     return max(population, key=lambda item: item["score"])
-
-
