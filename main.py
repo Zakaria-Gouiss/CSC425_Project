@@ -130,7 +130,6 @@ def main(
     ]
     for score, first_track, next_track in sorted(transitions)[:5]:
         print(f"  {score:.3f} | {first_track} -> {next_track}")
-    print("Transition values are metadata-based estimates, not audio analysis.")
     print(f"\nTotal runtime: {time.perf_counter() - start_time:.2f} seconds")
 
 
