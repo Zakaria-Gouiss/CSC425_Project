@@ -50,10 +50,15 @@ Preprocessing and feature scaling will be performed before recommendation.
 
 **Output:** A music playlist (starting with first 3 songs) that generate great recommended next songs to listen, with transitions.
 
+
+## How to run:
+
 Run `python main.py --track-ids ID1 ID2 ID3` to provide the three seed track IDs
 in listening order (the IDs are in `data/dataset.csv`). Omitting `--track-ids`
 selects three random tracks for testing. Add `--random-state 42` to make a run
 reproducible.
+
+Simplest way to run: in a terminal, run ```python main.py```
 
 ## Technologies (make sure that these are installed to execute the program!)
 
